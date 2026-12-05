@@ -32,7 +32,7 @@ dev = [
     "pytest",
     "pytest-cov",
     "ruff",
-    "mypy",
+    "ty>=1.1,<2",
     "build",
     "twine",
 ]
@@ -98,8 +98,15 @@ ignore = [
 [tool.ruff.lint.isort]
 known-first-party = ["serializable"]
 
-[tool.mypy]
-python_version = "3.11"
+[tool.ty.environment]
+python-version = "3.11"
+
+[tool.ty.src]
+include = ["serializable"]
+
+[tool.ty.rules]
+unused-ignore-comment = "error"
+unused-type-ignore-comment = "error"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

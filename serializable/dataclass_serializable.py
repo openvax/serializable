@@ -42,7 +42,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import fields
-from typing import Any, ClassVar, Optional, TypeVar
+from typing import Any, ClassVar, Optional, TypeVar, cast
 
 from .helpers import from_json, to_json
 from .keyword_aliases import apply_keyword_aliases
@@ -70,7 +70,7 @@ class DataclassSerializable:
         declared with ``init=False`` are left out, since the class computes
         them itself."""
         # subclasses are dataclasses, the mixin itself isn't
-        return {f.name: getattr(self, f.name) for f in fields(self) if f.init}  # type: ignore[arg-type]
+        return {f.name: getattr(self, f.name) for f in fields(cast(Any, self)) if f.init}
 
     @classmethod
     def from_dict(cls: type[_T], state_dict: Mapping[str, Any]) -> _T:
@@ -78,7 +78,7 @@ class DataclassSerializable:
         applying ``_SERIALIZABLE_KEYWORD_ALIASES`` for backwards compat."""
         kwargs = dict(state_dict)
         # versions before 1.5.0 also wrote fields which aren't __init__ arguments
-        for f in fields(cls):  # type: ignore[arg-type]
+        for f in fields(cast(Any, cls)):
             if not f.init:
                 kwargs.pop(f.name, None)
         return cls(**apply_keyword_aliases(cls, kwargs))
