@@ -25,17 +25,9 @@ jobs:
           python -m pip install --upgrade pip
           pip install -C editable_mode=strict -e ".[dev]"
 
-      - name: Lint with ruff
+      - name: Lint and type check
         run: |
-          ruff check serializable tests
-
-      - name: Check formatting with ruff
-        run: |
-          ruff format --check serializable tests
-
-      - name: Type check with mypy
-        run: |
-          mypy serializable
+          ./lint.sh
 
   sdist:
     runs-on: ubuntu-latest
