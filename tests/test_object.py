@@ -89,3 +89,13 @@ def test_read_json_file_rejects_other_class(tmp_path):
     Other(1).write_json_file(path)
     with pytest.raises(ValueError, match="holds Other, not A"):
         A.read_json_file(path)
+
+
+def test_write_json_file_preserves_previous_value_on_encoding_error(tmp_path):
+    path = tmp_path / "saved.json"
+    instance.write_json_file(path)
+    saved = path.read_bytes()
+    with pytest.raises(ValueError):
+        A(float("nan"), 2).write_json_file(path)
+    assert path.read_bytes() == saved
+    assert A.read_json_file(path) == instance
