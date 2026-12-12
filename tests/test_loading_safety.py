@@ -18,10 +18,12 @@ and frozensets), and dictionaries whose keys look like the format's own.
 import enum
 import json
 import pickle
+from dataclasses import dataclass
 
 import pytest
 
 from serializable import (
+    DataclassSerializable,
     Serializable,
     from_json,
     from_serializable_repr,
@@ -193,6 +195,24 @@ def test_frozenset_roundtrip():
 def test_plain_dicts_with_format_like_keys_roundtrip(value):
     eq_(value, from_json(to_json(value)))
     eq_(value, from_serializable_repr(to_serializable_repr(value)))
+
+
+@dataclass(eq=False)
+class IdentityKey(DataclassSerializable):
+    label: str
+
+
+def test_distinct_keys_with_identical_fields_keep_both_values():
+    data = {IdentityKey("x"): "first", IdentityKey("x"): "second"}
+    restored = from_json(to_json(data))
+    assert [(k.label, v) for k, v in restored.items()] == [("x", "first"), ("x", "second")]
+
+
+def test_decoded_key_collision_is_rejected_instead_of_overwriting():
+    encoded = to_serializable_repr({1: "first", 2: "second"})
+    encoded["__serialized_keys__"] = ["1", "1"]
+    with pytest.raises(ValueError, match="same key"):
+        from_serializable_repr(encoded)
 
 
 def test_placeholder_key_collision_is_rejected_when_writing():

@@ -187,12 +187,11 @@ def dict_to_serializable_repr(x):
     """
     Recursively convert values of dictionary to serializable representations.
     Convert non-string keys to JSON representations and replace them in the
-    dictionary with indices of unique JSON strings (e.g. __1, __2, etc..).
+    dictionary with a separate index for each key, even if the encodings match.
     """
     # list of JSON representations of hashable objects which were
     # used as keys in this dictionary
     serialized_key_list = []
-    serialized_keys_to_names = {}
     # string keys of x which look like our own placeholders
     reserved_string_keys = []
     # use the class of x rather just dict since we might want to convert
@@ -205,13 +204,8 @@ def dict_to_serializable_repr(x):
             # keys in a dictionary so we must keep the serialized
             # representations of such values in a list and refer to indices
             # in that list
-            serialized_key_repr = to_json(k)
-            if serialized_key_repr in serialized_keys_to_names:
-                k = serialized_keys_to_names[serialized_key_repr]
-            else:
-                k = index_to_serialized_key_name(len(serialized_key_list))
-                serialized_keys_to_names[serialized_key_repr] = k
-                serialized_key_list.append(serialized_key_repr)
+            serialized_key_list.append(to_json(k))
+            k = index_to_serialized_key_name(len(serialized_key_list) - 1)
         elif k == SERIALIZED_DICTIONARY_KEYS_FIELD or parse_serialized_keys_index(k) is not None:
             reserved_string_keys.append(k)
         elif k == "__class__" and isinstance(v, _LOOKED_UP_BY_NAME):
@@ -275,6 +269,8 @@ def _from_reconstructed_dict(x):
                 non_string_key_objects
             ):
                 k = non_string_key_objects[serialized_key_index]
+            if k in converted_dict:
+                raise ValueError("Distinct serialized dictionary keys decoded to the same key")
             converted_dict[k] = v
         x = converted_dict
 
