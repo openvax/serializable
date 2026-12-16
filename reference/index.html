@@ -1635,12 +1635,14 @@ such instances into serializable types.</p>
     <div class="doc doc-contents first">
 
         <p>Rename or drop old keyword arguments using a class's declared aliases.</p>
-<p>Every class in <code>cls</code>'s method resolution order contributes its
-<code>_SERIALIZABLE_KEYWORD_ALIASES</code>. For each <code>old_name -&gt; new_name</code> pair
-whose <code>old_name</code> is in <code>kwargs</code>, the old entry is removed. Its value is
-stored under <code>new_name</code> unless <code>new_name</code> is <code>None</code> or empty (the
-keyword was removed) or <code>kwargs</code> already has a value for <code>new_name</code>
-(the current name wins).</p>
+<p>Every class in <code>cls</code>'s method resolution order contributes its own
+<code>_SERIALIZABLE_KEYWORD_ALIASES</code> declaration (more-derived classes win
+when both declare the same old name). Chained renames are followed to their
+final target independently of declaration order, raising <code>ValueError</code> if
+aliases form a cycle. For each aliased key present in <code>kwargs</code>, the old
+entry is removed and its value is stored under the final name unless the
+alias resolves to <code>None</code> or empty (the keyword was removed) or a newer
+name in the chain or the final name was already supplied in <code>kwargs</code>.</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
