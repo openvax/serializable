@@ -108,8 +108,9 @@ class Serializable:
         """
         Serialize this object to JSON and write it to the text file at `path`.
         """
+        json_string = self.to_json()
         with open(path, "w") as f:
-            f.write(self.to_json())
+            f.write(json_string)
 
     @classmethod
     def read_json_file(cls: type[_T], path: Union[str, os.PathLike[str]]) -> _T:

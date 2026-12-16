@@ -23,16 +23,49 @@ from __future__ import annotations
 from typing import Any
 
 
+def _resolve_keyword_aliases(
+    aliases: dict[str, str | None],
+) -> dict[str, tuple[str | None, int]]:
+    """Resolve chained keyword aliases to ``(final_target, depth)`` with cycle checks."""
+    resolved: dict[str, tuple[str | None, int]] = {}
+    for start in aliases:
+        if start in resolved:
+            continue
+        path: list[str] = []
+        seen: set[str] = set()
+        current: str | None = start
+        while current and current in aliases:
+            if current in resolved:
+                final_target, tail_depth = resolved[current]
+                for offset, name in enumerate(reversed(path), start=1):
+                    resolved[name] = (final_target, tail_depth + offset)
+                break
+            if current in seen:
+                cycle_start = path.index(current)
+                cycle = " -> ".join([*path[cycle_start:], current])
+                raise ValueError(f"Cyclic keyword alias declaration: {cycle}")
+            seen.add(current)
+            path.append(current)
+            current = aliases[current]
+        else:
+            final_target = current or None
+            for offset, name in enumerate(reversed(path), start=1):
+                resolved[name] = (final_target, offset)
+    return resolved
+
+
 def apply_keyword_aliases(cls: type, kwargs: dict[str, Any]) -> dict[str, Any]:
     """
     Rename or drop old keyword arguments using a class's declared aliases.
 
-    Every class in ``cls``'s method resolution order contributes its
-    ``_SERIALIZABLE_KEYWORD_ALIASES``. For each ``old_name -> new_name`` pair
-    whose ``old_name`` is in ``kwargs``, the old entry is removed. Its value is
-    stored under ``new_name`` unless ``new_name`` is ``None`` or empty (the
-    keyword was removed) or ``kwargs`` already has a value for ``new_name``
-    (the current name wins).
+    Every class in ``cls``'s method resolution order contributes its own
+    ``_SERIALIZABLE_KEYWORD_ALIASES`` declaration (more-derived classes win
+    when both declare the same old name). Chained renames are followed to their
+    final target independently of declaration order, raising ``ValueError`` if
+    aliases form a cycle. For each aliased key present in ``kwargs``, the old
+    entry is removed and its value is stored under the final name unless the
+    alias resolves to ``None`` or empty (the keyword was removed) or a newer
+    name in the chain or the final name was already supplied in ``kwargs``.
 
     Parameters
     ----------
@@ -47,11 +80,24 @@ def apply_keyword_aliases(cls: type, kwargs: dict[str, Any]) -> dict[str, Any]:
     dict
         The same ``kwargs`` object, updated.
     """
+    merged_aliases: dict[str, str | None] = {}
     for klass in cls.__mro__:
-        aliases = getattr(klass, "_SERIALIZABLE_KEYWORD_ALIASES", {})
-        for old_name, new_name in aliases.items():
-            if old_name in kwargs:
-                value = kwargs.pop(old_name)
-                if new_name and new_name not in kwargs:
-                    kwargs[new_name] = value
+        own_aliases = vars(klass).get("_SERIALIZABLE_KEYWORD_ALIASES")
+        if own_aliases:
+            for old_name, new_name in own_aliases.items():
+                merged_aliases.setdefault(old_name, new_name)
+    if not merged_aliases:
+        return kwargs
+
+    resolved = _resolve_keyword_aliases(merged_aliases)
+    pending: list[tuple[int, str | None, Any]] = []
+    for old_name in list(kwargs):
+        if old_name in resolved:
+            target, depth = resolved[old_name]
+            pending.append((depth, target, kwargs.pop(old_name)))
+
+    pending.sort(key=lambda item: item[0])
+    for _, target, value in pending:
+        if target and target not in kwargs:
+            kwargs[target] = value
     return kwargs
