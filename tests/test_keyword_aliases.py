@@ -14,6 +14,8 @@
 from dataclasses import dataclass
 from typing import ClassVar
 
+import pytest
+
 from serializable import DataclassSerializable, Serializable
 from serializable.keyword_aliases import apply_keyword_aliases
 
@@ -170,3 +172,100 @@ def test_from_dict_still_calls_an_overridden_update_kwargs():
     obj = ClassOverridingUpdateKwargs.from_dict({"old_x": 1})
     eq_(obj.x, 1)
     eq_(obj.y, "filled in by override")
+
+
+class ChainedSerializableReversed(Serializable):
+    _SERIALIZABLE_KEYWORD_ALIASES = {"mid": "new", "old": "mid"}
+
+    def __init__(self, new):
+        self.new = new
+
+
+class ChainedSerializableForward(Serializable):
+    _SERIALIZABLE_KEYWORD_ALIASES = {"old": "mid", "mid": "new"}
+
+    def __init__(self, new):
+        self.new = new
+
+
+class ChainedSerializableEmptySubclass(ChainedSerializableReversed):
+    pass
+
+
+@dataclass
+class ChainedDataclassReversed(DataclassSerializable):
+    _SERIALIZABLE_KEYWORD_ALIASES: ClassVar[dict[str, str | None]] = {"mid": "new", "old": "mid"}
+    new: int
+
+
+@dataclass
+class ChainedDataclassForward(DataclassSerializable):
+    _SERIALIZABLE_KEYWORD_ALIASES: ClassVar[dict[str, str | None]] = {"old": "mid", "mid": "new"}
+    new: int
+
+
+@dataclass
+class ChainedDataclassEmptySubclass(ChainedDataclassReversed):
+    pass
+
+
+@pytest.mark.parametrize(
+    "cls",
+    [
+        ChainedSerializableReversed,
+        ChainedSerializableForward,
+        ChainedSerializableEmptySubclass,
+        ChainedDataclassReversed,
+        ChainedDataclassForward,
+        ChainedDataclassEmptySubclass,
+    ],
+)
+def test_chained_keyword_aliases_are_order_and_subclass_independent(cls):
+    eq_(cls.from_dict({"old": 1}), cls(new=1))
+    eq_(cls.from_dict({"mid": 2}), cls(new=2))
+    eq_(cls.from_dict({"old": 1, "new": 3}), cls(new=3))
+    eq_(cls.from_dict({"old": 1, "mid": 2}), cls(new=2))
+    eq_(cls.from_dict({"mid": 2, "old": 1}), cls(new=2))
+
+
+def test_chained_keyword_aliases_across_inheritance_and_removal():
+    class Base(Serializable):
+        _SERIALIZABLE_KEYWORD_ALIASES = {"old": "mid", "drop_old": "drop_mid"}
+
+        def __init__(self, new):
+            self.new = new
+
+    class Sub(Base):
+        _SERIALIZABLE_KEYWORD_ALIASES = {"mid": "new", "drop_mid": None}
+
+    class OverrideSub(Base):
+        _SERIALIZABLE_KEYWORD_ALIASES = {"old": "new"}
+
+    eq_(Sub.from_dict({"old": 1, "drop_old": 99}), Sub(new=1))
+    eq_(OverrideSub.from_dict({"old": 7}), OverrideSub(new=7))
+
+
+@pytest.mark.parametrize(
+    "aliases",
+    [
+        {"a": "a"},
+        {"a": "b", "b": "a"},
+        {"x": "a", "a": "b", "b": "a"},
+    ],
+)
+def test_cyclic_keyword_aliases_raise_value_error(aliases):
+    class CyclicSerializable(Serializable):
+        _SERIALIZABLE_KEYWORD_ALIASES = aliases
+
+        def __init__(self, a=1):
+            self.a = a
+
+    @dataclass
+    class CyclicDataclass(DataclassSerializable):
+        _SERIALIZABLE_KEYWORD_ALIASES: ClassVar[dict[str, str | None]] = aliases
+        a: int = 1
+
+    with pytest.raises(ValueError, match="Cyclic keyword alias"):
+        CyclicSerializable.from_dict({"a": 1})
+    with pytest.raises(ValueError, match="Cyclic keyword alias"):
+        CyclicDataclass.from_dict({"a": 1})

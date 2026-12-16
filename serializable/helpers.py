@@ -252,12 +252,17 @@ def _from_reconstructed_dict(x):
             )
         return value
 
-    # anything other than a list of JSON strings is the caller's own data
+    # anything other than a non-empty list of JSON strings accompanied by at
+    # least one matching placeholder key is the caller's own data
     serialized_keys = x.get(SERIALIZED_DICTIONARY_KEYS_FIELD)
     if (
         isinstance(serialized_keys, list)
         and serialized_keys
         and all(isinstance(serialized_key, str) for serialized_key in serialized_keys)
+        and any(
+            (idx := parse_serialized_keys_index(k)) is not None and idx < len(serialized_keys)
+            for k in x
+        )
     ):
         non_string_key_objects = [from_json(serialized_key) for serialized_key in serialized_keys]
         converted_dict = type(x)()
