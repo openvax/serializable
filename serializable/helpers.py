@@ -19,12 +19,15 @@ from __future__ import annotations
 
 import inspect
 import json
+from collections import OrderedDict
 from enum import Enum
 from functools import lru_cache
 from types import BuiltinFunctionType, FunctionType
 from typing import Any, Union
 
 from .primitive_types import PRIMITIVE_TYPES
+
+_EXACT_PRIMITIVE_TYPES = frozenset(PRIMITIVE_TYPES)
 
 
 def init_arg_names(obj: Any) -> tuple[str, ...]:
@@ -158,6 +161,10 @@ _LOOKED_UP_BY_NAME = (type, FunctionType, BuiltinFunctionType)
 # {"__class__": ..., "__value__": [...]}
 _COLLECTIONS_BUILT_FROM_VALUE = (set, frozenset, tuple)
 
+# the mapping classes whose metadata-colliding instances are written as
+# {"__class__": ..., "__value__": [[key, value], ...]}
+_MAPPINGS_BUILT_FROM_ITEMS = (dict, OrderedDict)
+
 SERIALIZED_DICTIONARY_KEYS_FIELD = "__serialized_keys__"
 SERIALIZED_DICTIONARY_KEYS_ELEMENT_PREFIX = SERIALIZED_DICTIONARY_KEYS_FIELD + "element_"
 
@@ -183,46 +190,93 @@ def parse_serialized_keys_index(name):
     return None
 
 
+def _dict_collides_with_format_keys(x) -> bool:
+    """Return True if writing ``x`` as a flat JSON object would collide with wire metadata."""
+    if "__class__" in x:
+        return True
+    if len(x) == 2 and "__name__" in x and "__module__" in x:
+        return True
+    if SERIALIZED_DICTIONARY_KEYS_FIELD in x:
+        return True
+    has_non_str_key = False
+    has_placeholder_key = False
+    for k in x:
+        if type(k) is not str:
+            has_non_str_key = True
+        elif parse_serialized_keys_index(k) is not None:
+            has_placeholder_key = True
+        if has_non_str_key and has_placeholder_key:
+            return True
+    return False
+
+
 def dict_to_serializable_repr(x):
     """
-    Recursively convert values of dictionary to serializable representations.
-    Convert non-string keys to JSON representations and replace them in the
-    dictionary with a separate index for each key, even if the encodings match.
+    Recursively convert a mapping into a serializable representation.
+
+    Plain dictionaries whose keys would collide with format metadata
+    (``"__class__"``, ``{"__name__", "__module__"}``, ``"__serialized_keys__"``,
+    or non-string keys mixed with ``"__serialized_keys__element_*"``) are
+    wrapped as ``{"__class__": ..., "__value__": [[k, v], ...]}`` so arbitrary
+    user dictionaries round-trip without triggering imports or type confusion.
+    Other dictionaries with non-string keys (including ``StrEnum`` keys) encode
+    those keys in ``__serialized_keys__`` with one placeholder index per key.
     """
+    if _dict_collides_with_format_keys(x):
+        if type(x) not in _MAPPINGS_BUILT_FROM_ITEMS:
+            raise ValueError(
+                f"Can't serialize {type(x).__qualname__} containing reserved format keys"
+            )
+        return {
+            "__class__": class_to_serializable_representation(type(x)),
+            "__value__": [[to_serializable_repr(k), to_serializable_repr(v)] for k, v in x.items()],
+        }
     # list of JSON representations of hashable objects which were
     # used as keys in this dictionary
     serialized_key_list = []
-    # string keys of x which look like our own placeholders
-    reserved_string_keys = []
-    # use the class of x rather just dict since we might want to convert
+    # use the class of x rather than plain dict since we might want to convert
     # derived classes such as OrderedDict
     result = type(x)()
     for k, v in x.items():
-        if not isinstance(k, str):
-            # JSON does not support using complex types such as tuples
-            # or user-defined objects with implementations of __hash__ as
-            # keys in a dictionary so we must keep the serialized
-            # representations of such values in a list and refer to indices
-            # in that list
+        if type(k) is not str:
+            # JSON does not support non-string keys (or StrEnum keys whose
+            # enum class must be preserved), so store each key's JSON encoding
+            # in a side list and reference it by index.
             serialized_key_list.append(to_json(k))
             k = index_to_serialized_key_name(len(serialized_key_list) - 1)
-        elif k == SERIALIZED_DICTIONARY_KEYS_FIELD or parse_serialized_keys_index(k) is not None:
-            reserved_string_keys.append(k)
-        elif k == "__class__" and isinstance(v, _LOOKED_UP_BY_NAME):
-            # would be read back as an instance of v, rather than as this dictionary
+        result[k] = to_serializable_repr(v)
+    if serialized_key_list:
+        result[SERIALIZED_DICTIONARY_KEYS_FIELD] = serialized_key_list
+    return result
+
+
+def _object_state_to_serializable_repr(
+    raw_state: dict[Any, Any], owner_cls: type
+) -> dict[Any, Any]:
+    """Encode a user-defined object's ``to_dict()`` mapping without wrapping it as a plain dict."""
+    if "__class__" in raw_state:
+        raise ValueError(
+            f"Can't serialize {owner_cls.__qualname__}: to_dict() contains reserved key '__class__'"
+        )
+    if SERIALIZED_DICTIONARY_KEYS_FIELD in raw_state:
+        raise ValueError(
+            f"Can't serialize {owner_cls.__qualname__}: to_dict() contains reserved key "
+            f"{SERIALIZED_DICTIONARY_KEYS_FIELD!r}"
+        )
+    has_non_str_key = any(type(k) is not str for k in raw_state)
+    serialized_key_list = []
+    result: dict[Any, Any] = {}
+    for k, v in raw_state.items():
+        if type(k) is not str:
+            serialized_key_list.append(to_json(k))
+            k = index_to_serialized_key_name(len(serialized_key_list) - 1)
+        elif has_non_str_key and parse_serialized_keys_index(k) is not None:
             raise ValueError(
-                f"Can't serialize a dictionary whose reserved key '__class__' holds {v}"
+                f"Can't serialize {owner_cls.__qualname__}: to_dict() mixes non-string keys "
+                f"with reserved key {k!r}"
             )
         result[k] = to_serializable_repr(v)
-    if len(serialized_key_list) > 0:
-        if reserved_string_keys:
-            # the placeholders would overwrite, or be mistaken for, these keys
-            raise ValueError(
-                f"Can't serialize a dictionary which has both non-string keys and the "
-                f"reserved string keys {reserved_string_keys}"
-            )
-        # only include this list of serialized keys if we had any non-string
-        # keys
+    if serialized_key_list:
         result[SERIALIZED_DICTIONARY_KEYS_FIELD] = serialized_key_list
     return result
 
@@ -289,17 +343,55 @@ def _from_reconstructed_dict(x):
         return x
     del x["__class__"]
     if issubclass(class_object, Enum):
-        if "__member__" in x:
+        if "__member__" in x and len(x) == 1:
+            member_name = x["__member__"]
+            if not isinstance(member_name, str):
+                raise ValueError(
+                    f"Expected enum member name for {class_object.__qualname__} to be str, "
+                    f"got {type(member_name).__qualname__}"
+                )
             try:
-                return class_object[x["__member__"]]
+                return class_object[member_name]
             except KeyError:
                 raise ValueError(
-                    f"{class_object.__qualname__} has no member named {x['__member__']!r}"
+                    f"{class_object.__qualname__} has no member named {member_name!r}"
                 ) from None
-        if "__value__" in x:
+        if "__value__" in x and len(x) == 1:
             return class_object(x["__value__"])
-    elif "__value__" in x and class_object in _COLLECTIONS_BUILT_FROM_VALUE:
-        return class_object(x["__value__"])
+        if "__member__" in x or "__value__" in x:
+            raise ValueError(
+                f"Malformed serialized enum representation for {class_object.__qualname__}"
+            )
+    elif class_object in _COLLECTIONS_BUILT_FROM_VALUE:
+        if len(x) == 1 and "__value__" in x:
+            raw_items = x["__value__"]
+            if not isinstance(raw_items, list):
+                raise ValueError(
+                    f"Expected {class_object.__qualname__} __value__ to be a list, "
+                    f"got {type(raw_items).__qualname__}"
+                )
+            return class_object(raw_items)
+        raise ValueError(f"Malformed serialized {class_object.__qualname__} representation")
+    elif class_object in _MAPPINGS_BUILT_FROM_ITEMS:
+        if len(x) == 1 and "__value__" in x:
+            raw_items = x["__value__"]
+            if not isinstance(raw_items, list):
+                raise ValueError(
+                    f"Expected {class_object.__qualname__} __value__ to be a list of "
+                    f"[key, value] pairs, got {type(raw_items).__qualname__}"
+                )
+            restored = class_object()
+            for entry in raw_items:
+                if not isinstance(entry, list) or len(entry) != 2:
+                    raise ValueError(
+                        f"Expected {class_object.__qualname__} item to be a [key, value] pair"
+                    )
+                k, v = entry
+                if k in restored:
+                    raise ValueError("Distinct serialized dictionary keys decoded to the same key")
+                restored[k] = v
+            return restored
+        raise ValueError(f"Malformed serialized {class_object.__qualname__} representation")
     # for any other class "__value__" is a field like any other, never a
     # single positional argument
     if hasattr(class_object, "from_dict"):
@@ -347,32 +439,40 @@ def to_serializable_repr(x: Any) -> Any:
     Convert an instance of Serializable or a primitive collection containing
     such instances into serializable types.
     """
-    if isinstance(x, PRIMITIVE_TYPES):
-        return x
     t = type(x)
-    if isinstance(x, list):
+    if t in _EXACT_PRIMITIVE_TYPES:
+        return x
+    if isinstance(x, Enum) and not hasattr(x, "to_dict"):
+        # preserve Enum class for Enum, IntEnum, StrEnum, Flag, and IntFlag
+        class_repr = class_to_serializable_representation(t)
+        if x.name is not None and t.__members__.get(x.name) is x:
+            # by name, so the member's value doesn't have to be serializable
+            return {"__class__": class_repr, "__member__": x.name}
+        # a combination of flags (or empty flag) has no single member name
+        return {"__class__": class_repr, "__value__": to_serializable_repr(x.value)}
+    if isinstance(x, PRIMITIVE_TYPES) and not hasattr(x, "to_dict"):
+        return x
+    if isinstance(x, list) and not hasattr(x, "to_dict"):
         return list_to_serializable_repr(x)
     if t in _COLLECTIONS_BUILT_FROM_VALUE:
         return {
             "__class__": class_to_serializable_representation(t),
             "__value__": list_to_serializable_repr(x),
         }
-    if isinstance(x, dict):
+    if isinstance(x, dict) and not hasattr(x, "to_dict"):
         return dict_to_serializable_repr(x)
     if isinstance(x, (FunctionType, BuiltinFunctionType)):
         return function_to_serializable_representation(x)
     if isinstance(x, type):
         return class_to_serializable_representation(x)
-    if isinstance(x, Enum) and not hasattr(x, "to_dict"):
-        # members are looked up again, they can't be constructed from fields
-        class_repr = class_to_serializable_representation(t)
-        if t.__members__.get(x.name) is x:
-            # by name, so the member's value doesn't have to be serializable
-            return {"__class__": class_repr, "__member__": x.name}
-        # a combination of flags has no name of its own
-        return {"__class__": class_repr, "__value__": to_serializable_repr(x.value)}
-    state_dictionary = to_serializable_repr(to_dict(x))
-    state_dictionary["__class__"] = class_to_serializable_representation(x.__class__)
+    raw_state = to_dict(x)
+    if not isinstance(raw_state, dict):
+        raise ValueError(
+            f"Expected to_dict() of {t.__qualname__} to return a dict, "
+            f"got {type(raw_state).__qualname__}"
+        )
+    state_dictionary = _object_state_to_serializable_repr(raw_state, t)
+    state_dictionary["__class__"] = class_to_serializable_representation(t)
     return state_dictionary
 
 
@@ -380,14 +480,18 @@ def from_serializable_repr(x: Any) -> Any:
     """
     Inverse of to_serializable_repr. Does not modify `x`.
     """
+    t = type(x)
+    if t in _EXACT_PRIMITIVE_TYPES:
+        return x
+    if isinstance(x, Enum):
+        raise TypeError(f"Cannot convert {x} : {t} from serializable representation to object")
     if isinstance(x, PRIMITIVE_TYPES):
         return x
-    t = type(x)
     if isinstance(x, list):
         return t([from_serializable_repr(element) for element in x])
     if isinstance(x, dict):
         return from_serializable_dict(x)
-    raise TypeError(f"Cannot convert {x} : {type(x)} from serializable representation to object")
+    raise TypeError(f"Cannot convert {x} : {t} from serializable representation to object")
 
 
 def to_json(x: Any) -> str:
