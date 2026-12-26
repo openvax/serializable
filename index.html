@@ -21,7 +21,7 @@
       
       
       <link rel="icon" href="assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -49,7 +49,7 @@
     
       <link rel="stylesheet" href="stylesheets/docs.css">
     
-    <script>__md_scope=new URL(".",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL(".",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -740,12 +740,21 @@ expected raises <code>ValueError</code> instead of being called. That guards aga
 mistakes; it isn't a sandbox, since constructing an arbitrary class can itself
 run arbitrary code.</p>
 <p>Supported values include primitive values, dictionaries, lists, tuples, sets,
-frozensets, <code>enum.Enum</code> members and objects implementing the serialization
-interface. Enum members are recorded by name, and combinations of flags by
-value. Members of <code>IntEnum</code> and <code>StrEnum</code> are written as their plain values. Dictionary keys beginning
-with two underscores are reserved by the format. <code>to_dict()</code> is the object's
-field mapping; it does not by itself guarantee an ordinary JSON-compatible
-mapping when those fields contain nested Python objects.</p>
+frozensets, <code>enum.Enum</code> subclasses (including <code>IntEnum</code>, <code>StrEnum</code>, <code>Flag</code>, and
+<code>IntFlag</code>), and objects implementing the serialization interface. Enum members
+are recorded by name and unnamed flag combinations by value, preserving the enum
+class on round-trip even for <code>IntEnum</code>, <code>StrEnum</code>, <code>IntFlag</code>, and enum
+dictionary keys. Plain dictionaries whose keys would collide with format
+metadata (<code>"__class__"</code>, <code>{"__name__", "__module__"}</code>, <code>"__serialized_keys__"</code>,
+or non-string keys mixed with <code>"__serialized_keys__element_*"</code>) are wrapped in
+an explicit <code>builtins.dict</code> or <code>collections.OrderedDict</code> item-pair encoding so
+arbitrary JSON-compatible dictionaries round-trip without triggering imports or
+type confusion. <code>to_serializable_repr()</code> is injective: encoding an already
+serialized representation treats it as plain dictionary data rather than leaving
+it unchanged. On user-defined classes, <code>to_dict()</code> may not use the reserved keys
+<code>"__class__"</code> or <code>"__serialized_keys__"</code>, and <code>to_dict()</code> does not by itself
+guarantee an ordinary JSON-compatible mapping when those fields contain nested
+Python objects.</p>
 <p>Classes and functions are recorded by module and qualified name, so nested
 classes work, while <code>to_json()</code> raises <code>ValueError</code> for anything which can't be
 looked up that way: classes or functions defined inside a function, lambdas and
