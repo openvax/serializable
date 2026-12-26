@@ -74,12 +74,21 @@ mistakes; it isn't a sandbox, since constructing an arbitrary class can itself
 run arbitrary code.
 
 Supported values include primitive values, dictionaries, lists, tuples, sets,
-frozensets, `enum.Enum` members and objects implementing the serialization
-interface. Enum members are recorded by name, and combinations of flags by
-value. Members of `IntEnum` and `StrEnum` are written as their plain values. Dictionary keys beginning
-with two underscores are reserved by the format. `to_dict()` is the object's
-field mapping; it does not by itself guarantee an ordinary JSON-compatible
-mapping when those fields contain nested Python objects.
+frozensets, `enum.Enum` subclasses (including `IntEnum`, `StrEnum`, `Flag`, and
+`IntFlag`), and objects implementing the serialization interface. Enum members
+are recorded by name and unnamed flag combinations by value, preserving the enum
+class on round-trip even for `IntEnum`, `StrEnum`, `IntFlag`, and enum
+dictionary keys. Plain dictionaries whose keys would collide with format
+metadata (`"__class__"`, `{"__name__", "__module__"}`, `"__serialized_keys__"`,
+or non-string keys mixed with `"__serialized_keys__element_*"`) are wrapped in
+an explicit `builtins.dict` or `collections.OrderedDict` item-pair encoding so
+arbitrary JSON-compatible dictionaries round-trip without triggering imports or
+type confusion. `to_serializable_repr()` is injective: encoding an already
+serialized representation treats it as plain dictionary data rather than leaving
+it unchanged. On user-defined classes, `to_dict()` may not use the reserved keys
+`"__class__"` or `"__serialized_keys__"`, and `to_dict()` does not by itself
+guarantee an ordinary JSON-compatible mapping when those fields contain nested
+Python objects.
 
 Classes and functions are recorded by module and qualified name, so nested
 classes work, while `to_json()` raises `ValueError` for anything which can't be
