@@ -19,6 +19,7 @@ from .helpers import (
     to_json,
     to_serializable_repr,
 )
+from .recovery import repair_json_paths
 from .serializable import Serializable
 from .version import __version__
 
@@ -27,6 +28,7 @@ __all__ = [
     "Serializable",
     "from_json",
     "from_serializable_repr",
+    "repair_json_paths",
     "to_dict",
     "to_json",
     "to_serializable_repr",
