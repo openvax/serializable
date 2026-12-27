@@ -415,6 +415,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#store-paths" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Store paths
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -644,6 +655,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#store-paths" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Store paths
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -704,6 +726,12 @@ existing file.</p>
 </code></pre></div>
 <div class="highlight"><pre><span></span><code>True
 </code></pre></div>
+<p><code>write_json_file</code> writes and syncs a temporary file in the destination
+directory, then replaces the destination. This requires write permission
+on the directory. A failed write leaves the previous archive intact.
+Symlinks point to the updated file. Other hard links retain the old contents.
+The replacement preserves ordinary permission bits. File ownership and
+extended attributes can change.</p>
 <p><code>DataclassSerializable</code> provides JSON string methods, without the file helpers.
 For a dataclass, write <code>object.to_json()</code> with <code>Path.write_text()</code> and reload
 the text with <code>YourClass.from_json()</code>.</p>
@@ -737,6 +765,22 @@ class defined at the top level of a notebook or script is a convenient
 demonstration; a class in an importable module is preferable for persisted
 data shared across programs. A class defined inside a function can't be
 looked up again, so serializing it raises <code>ValueError</code>.</p>
+<h2 id="store-paths">Store paths<a class="headerlink" href="#store-paths" title="Permanent link">&para;</a></h2>
+<p>Version 2.1 preserves the concrete or pure pathlib type and the path text,
+including in dictionary keys. A relative path stays relative. To fix a path
+to the current directory, call <code>path.absolute()</code> before saving it.</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">PurePosixPath</span><span class="p">,</span> <span class="n">PureWindowsPath</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">serializable</span><span class="w"> </span><span class="kn">import</span> <span class="n">from_json</span><span class="p">,</span> <span class="n">to_json</span>
+
+<span class="n">paths</span> <span class="o">=</span> <span class="p">{</span><span class="n">PurePosixPath</span><span class="p">(</span><span class="s2">"cache"</span><span class="p">):</span> <span class="n">PureWindowsPath</span><span class="p">(</span><span class="s2">"C:/archive"</span><span class="p">)}</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">from_json</span><span class="p">(</span><span class="n">to_json</span><span class="p">(</span><span class="n">paths</span><span class="p">))</span> <span class="o">==</span> <span class="n">paths</span><span class="p">)</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code>True
+</code></pre></div>
+<p>Upgrade readers before writing path records. Earlier versions cannot read
+these records. Concrete paths require a compatible operating system. Use
+<code>PureWindowsPath</code> or <code>PurePosixPath</code> for portable values. A missing value in
+an older archive raises an error. See <a href="../migration/#recover-missing-paths">Recover missing paths</a>.</p>
 
 
 

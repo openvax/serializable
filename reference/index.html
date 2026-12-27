@@ -699,6 +699,28 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#recover-path-data" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Recover path data
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#serializable.repair_json_paths" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        repair_json_paths
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1086,6 +1108,28 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#recover-path-data" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Recover path data
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#serializable.repair_json_paths" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        repair_json_paths
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1443,7 +1487,10 @@ load JSON whose type isn't known in advance.</p>
 
     <div class="doc doc-contents ">
 
-        <p>Serialize this object to JSON and write it to the text file at <code>path</code>.</p>
+        <p>Publish a complete UTF-8 JSON file after writing and syncing it.</p>
+<p>Follows symlinks and preserves ordinary permission bits on replacement.
+Publication requires a writable parent directory. Other hard links
+continue to name the previous file.</p>
 
 
     </div>
@@ -1570,7 +1617,7 @@ JSON representation.</p>
     <div class="doc doc-contents first">
 
         <p>Inverse of to_json. Objects are reconstructed bottom-up while parsing,
-equivalent to (but faster than) from_serializable_repr(json.loads(...)).</p>
+rejecting duplicate object fields before reconstructing their owner.</p>
 <p>Accepts the NaN and Infinity literals which older versions of
 serializable wrote.</p>
 
@@ -1673,6 +1720,65 @@ name in the chain or the final name was already supplied in <code>kwargs</code>.
           –
           <div class="doc-md-description">
             <p>The same <code>kwargs</code> object, updated.</p>
+          </div>
+        </li>
+    </ul>
+
+
+    </div>
+
+</div><h2 id="recover-path-data">Recover path data<a class="headerlink" href="#recover-path-data" title="Permanent link">&para;</a></h2>
+
+
+<div class="doc doc-object doc-function">
+
+
+<h2 id="serializable.repair_json_paths" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">repair_json_paths</span>
+
+
+<a href="#serializable.repair_json_paths" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">repair_json_paths</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">replacements</span><span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+        <p>Replace incomplete legacy path records using independently known values.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <ul>
+        <li class="doc-section-item field-body">
+            <b><code>data</code></b>
+              (<code><span title="str">str</span> or <span title="bytes">bytes</span></code>)
+          –
+          <div class="doc-md-description">
+            <p>Original JSON. No named classes or functions are imported or constructed.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>replacements</code></b>
+              (<code>mapping</code>)
+          –
+          <div class="doc-md-description">
+            <p>Map each location in the encoded JSON to a path of the recorded type.
+Use field names for objects, integer offsets for arrays, and an empty
+tuple for the root. Encoded dictionary keys are addressed through
+<code>("__serialized_keys__", index)</code>.</p>
+          </div>
+        </li>
+    </ul>
+
+
+<p><span class="doc-section-title">Returns:</span></p>
+    <ul>
+        <li class="doc-section-item field-body">
+              <code><span title="str">str</span></code>
+          –
+          <div class="doc-md-description">
+            <p>Repaired JSON. The input is never overwritten. An absent, extra or
+wrong-kind replacement raises ValueError. Passing an empty mapping
+reports the locations of all missing paths in the error.</p>
           </div>
         </li>
     </ul>

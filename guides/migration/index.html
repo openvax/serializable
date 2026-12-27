@@ -349,6 +349,24 @@
         
       
       
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Change field names
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
       <a href="./" class="md-nav__link md-nav__link--active">
         
   
@@ -365,6 +383,36 @@
   
 
       </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#recover-missing-paths" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Recover missing paths
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
       
     </li>
   
@@ -513,6 +561,25 @@
     
   
   
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#recover-missing-paths" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Recover missing paths
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
 </nav>
                   </div>
                 </div>
@@ -560,6 +627,31 @@ an explicit application-level migration for stored representations.</p>
 <p>Both base classes apply the mapping with
 <code>serializable.keyword_aliases.apply_keyword_aliases(cls, kwargs)</code>. Call it
 yourself in a custom <code>from_dict</code> to keep the same migration rules.</p>
+<h2 id="recover-missing-paths">Recover missing paths<a class="headerlink" href="#recover-missing-paths" title="Permanent link">&para;</a></h2>
+<p>Some older archives recorded only the path class. No filename remains in
+those records. Version 2.1 stops instead of silently using the working
+directory. Keep the original file. Obtain each missing value from a trusted
+source, such as the configuration used to generate the archive.</p>
+<p>Pass an empty mapping to <code>repair_json_paths</code> to list missing locations and
+types in a <code>ValueError</code>. Specify every location as a tuple of field names and
+array offsets, starting from the encoded JSON root. The root itself is
+<code>()</code>. Supply paths of the indicated types.</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">PurePosixPath</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">serializable</span><span class="w"> </span><span class="kn">import</span> <span class="n">from_json</span><span class="p">,</span> <span class="n">repair_json_paths</span>
+
+<span class="n">old</span> <span class="o">=</span> <span class="s1">'{"cache": {"__class__": {"__module__": "pathlib", "__name__": "PurePosixPath"}}}'</span>
+<span class="n">fixed</span> <span class="o">=</span> <span class="n">repair_json_paths</span><span class="p">(</span><span class="n">old</span><span class="p">,</span> <span class="p">{(</span><span class="s2">"cache"</span><span class="p">,):</span> <span class="n">PurePosixPath</span><span class="p">(</span><span class="s2">"/verified/cache"</span><span class="p">)})</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">from_json</span><span class="p">(</span><span class="n">fixed</span><span class="p">)[</span><span class="s2">"cache"</span><span class="p">])</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code>/verified/cache
+</code></pre></div>
+<p>For example, a non-string key may appear at
+<code>("samples", "__serialized_keys__", 0)</code>. Missing, extra and wrong-type
+replacements raise an error. Repair works on JSON without importing the
+application classes. Verify the result before saving it to a new file.
+Only pass trusted data to <code>from_json</code>. If an earlier reader already wrote
+the incorrect value as a literal <code>"."</code>, it cannot be distinguished from a
+deliberate relative path. Recreate those records from their source.</p>
 
 
 

@@ -739,15 +739,17 @@ imports modules and calls constructors. A function named where a class is
 expected raises <code>ValueError</code> instead of being called. That guards against
 mistakes; it isn't a sandbox, since constructing an arbitrary class can itself
 run arbitrary code.</p>
-<p>Supported values include primitive values, dictionaries, lists, tuples, sets,
+<p>Supported values include primitive values, pathlib paths, dictionaries,
+<code>collections.OrderedDict</code>, lists, tuples, sets,
 frozensets, <code>enum.Enum</code> subclasses (including <code>IntEnum</code>, <code>StrEnum</code>, <code>Flag</code>, and
 <code>IntFlag</code>), and objects implementing the serialization interface. Enum members
 are recorded by name and unnamed flag combinations by value, preserving the enum
 class on round-trip even for <code>IntEnum</code>, <code>StrEnum</code>, <code>IntFlag</code>, and enum
-dictionary keys. Plain dictionaries whose keys would collide with format
+dictionary keys. Ordered dictionaries always use an explicit item list.
+Plain dictionaries whose keys would collide with format
 metadata (<code>"__class__"</code>, <code>{"__name__", "__module__"}</code>, <code>"__serialized_keys__"</code>,
 or non-string keys mixed with <code>"__serialized_keys__element_*"</code>) are wrapped in
-an explicit <code>builtins.dict</code> or <code>collections.OrderedDict</code> item-pair encoding so
+an explicit <code>builtins.dict</code> item-pair encoding so
 arbitrary JSON-compatible dictionaries round-trip without triggering imports or
 type confusion. <code>to_serializable_repr()</code> is injective: encoding an already
 serialized representation treats it as plain dictionary data rather than leaving
@@ -755,6 +757,14 @@ it unchanged. On user-defined classes, <code>to_dict()</code> may not use the re
 <code>"__class__"</code> or <code>"__serialized_keys__"</code>, and <code>to_dict()</code> does not by itself
 guarantee an ordinary JSON-compatible mapping when those fields contain nested
 Python objects.</p>
+<p>Loading rejects duplicate JSON field names and set or dictionary entries that
+collapse after decoding. If an older archive lost a path value, see
+<a href="guides/migration/#recover-missing-paths">Recover missing paths</a>.</p>
+<p>For data made up of strings, finite numbers, booleans, nulls, lists and
+string-keyed dictionaries, use Python's standard <code>json</code> module when you only
+need those values. Keep filenames as strings in a documented schema for
+interchange with other programs. Use <code>serializable</code> when you need to rebuild
+Python types from a trusted archive.</p>
 <p>Classes and functions are recorded by module and qualified name, so nested
 classes work, while <code>to_json()</code> raises <code>ValueError</code> for anything which can't be
 looked up that way: classes or functions defined inside a function, lambdas and
