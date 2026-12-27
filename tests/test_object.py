@@ -10,7 +10,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import os
 import pickle
+import stat
 
 import pytest
 
@@ -106,3 +108,59 @@ def test_write_json_file_preserves_existing_file_when_encoding_fails(tmp_path):
     with pytest.raises(ValueError):
         Other(float("nan")).write_json_file(missing)
     assert not missing.exists()
+
+
+@pytest.mark.parametrize("failure", ["fsync", "replace"])
+@pytest.mark.parametrize("existing", [False, True])
+def test_failed_publication_cleans_up_and_preserves_destination(
+    tmp_path, monkeypatch, failure, existing
+):
+    path = tmp_path / "saved.json"
+    if existing:
+        Other(1).write_json_file(path)
+        before = path.read_bytes()
+
+    def fail(*args):
+        raise OSError("simulated I/O failure")
+
+    monkeypatch.setattr(os, failure, fail)
+    with pytest.raises(OSError, match="simulated"):
+        Other(2).write_json_file(path)
+    if existing:
+        assert path.read_bytes() == before
+        assert list(tmp_path.iterdir()) == [path]
+    else:
+        assert not list(tmp_path.iterdir())
+
+
+def test_file_write_preserves_symlink_and_file_mode(tmp_path):
+    target = tmp_path / "data.json"
+    Other(1).write_json_file(target)
+    target.chmod(0o640)
+    alias = tmp_path / "link.json"
+    alias.symlink_to(target.name)
+    Other(2).write_json_file(alias)
+    assert alias.is_symlink()
+    assert Other.read_json_file(target) == Other(2)
+    assert stat.S_IMODE(target.stat().st_mode) == 0o640
+
+
+def test_file_write_cannot_replace_a_directory_or_read_only_file(tmp_path):
+    with pytest.raises(IsADirectoryError):
+        Other(2).write_json_file(tmp_path)
+    target = tmp_path / "saved.json"
+    Other(1).write_json_file(target)
+    target.chmod(0o400)
+    with pytest.raises(PermissionError):
+        Other(2).write_json_file(target)
+    assert Other.read_json_file(target) == Other(1)
+
+
+def test_publication_changes_only_the_requested_hard_link(tmp_path):
+    current = tmp_path / "current.json"
+    original = tmp_path / "original.json"
+    Other(1).write_json_file(original)
+    current.hardlink_to(original)
+    Other(2).write_json_file(current)
+    assert Other.read_json_file(original) == Other(1)
+    assert Other.read_json_file(current) == Other(2)
