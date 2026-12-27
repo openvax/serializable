@@ -55,6 +55,13 @@ class must be importable when loading, so load data only from sources you
 trust. A class or function defined inside another function can't be looked
 up again, so serializing it raises `ValueError`.
 
+## Paths and older archives
+
+Version 2.1 preserves standard `pathlib` values and rejects older path records
+that have no filename. Upgrade readers before saving new path records.
+See [Recover missing paths](https://openvax.github.io/serializable/guides/migration/#recover-missing-paths)
+to repair a copy from verified values using `repair_json_paths`.
+
 ## Documentation
 
 The [documentation](https://openvax.github.io/serializable/) covers, in
@@ -73,7 +80,7 @@ reading order:
 ```sh
 ./develop.sh   # strict editable install with dev dependencies into .venv
 ./format.sh   # ruff format
-./lint.sh     # ruff check, ruff format --check and mypy
+./lint.sh     # ruff check, ruff format --check and ty
 ./test.sh     # pytest with coverage
 python -m pip install -r requirements-docs.txt
 ./docs.sh     # mkdocs build --strict, then a rendered-link check

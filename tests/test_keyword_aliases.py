@@ -23,6 +23,7 @@ from .common import eq_
 
 
 class TestClassWithKeywordAliases(Serializable):
+    __test__ = False  # Serializable fixture, not a pytest test class.
     _SERIALIZABLE_KEYWORD_ALIASES = {"old_x": "x", "old_gone": None}
 
     def __init__(self, x):

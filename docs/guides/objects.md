@@ -53,6 +53,13 @@ with TemporaryDirectory() as directory:
 True
 ```
 
+`write_json_file` writes and syncs a temporary file in the destination
+directory, then replaces the destination. This requires write permission
+on the directory. A failed write leaves the previous archive intact.
+Symlinks point to the updated file. Other hard links retain the old contents.
+The replacement preserves ordinary permission bits. File ownership and
+extended attributes can change.
+
 `DataclassSerializable` provides JSON string methods, without the file helpers.
 For a dataclass, write `object.to_json()` with `Path.write_text()` and reload
 the text with `YourClass.from_json()`.
@@ -100,3 +107,26 @@ class defined at the top level of a notebook or script is a convenient
 demonstration; a class in an importable module is preferable for persisted
 data shared across programs. A class defined inside a function can't be
 looked up again, so serializing it raises `ValueError`.
+
+## Store paths
+
+Version 2.1 preserves the concrete or pure pathlib type and the path text,
+including in dictionary keys. A relative path stays relative. To fix a path
+to the current directory, call `path.absolute()` before saving it.
+
+```python
+from pathlib import PurePosixPath, PureWindowsPath
+from serializable import from_json, to_json
+
+paths = {PurePosixPath("cache"): PureWindowsPath("C:/archive")}
+print(from_json(to_json(paths)) == paths)
+```
+
+```text
+True
+```
+
+Upgrade readers before writing path records. Earlier versions cannot read
+these records. Concrete paths require a compatible operating system. Use
+`PureWindowsPath` or `PurePosixPath` for portable values. A missing value in
+an older archive raises an error. See [Recover missing paths](migration.md#recover-missing-paths).

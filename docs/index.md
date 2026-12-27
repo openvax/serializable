@@ -73,15 +73,17 @@ expected raises `ValueError` instead of being called. That guards against
 mistakes; it isn't a sandbox, since constructing an arbitrary class can itself
 run arbitrary code.
 
-Supported values include primitive values, dictionaries, lists, tuples, sets,
+Supported values include primitive values, pathlib paths, dictionaries,
+`collections.OrderedDict`, lists, tuples, sets,
 frozensets, `enum.Enum` subclasses (including `IntEnum`, `StrEnum`, `Flag`, and
 `IntFlag`), and objects implementing the serialization interface. Enum members
 are recorded by name and unnamed flag combinations by value, preserving the enum
 class on round-trip even for `IntEnum`, `StrEnum`, `IntFlag`, and enum
-dictionary keys. Plain dictionaries whose keys would collide with format
+dictionary keys. Ordered dictionaries always use an explicit item list.
+Plain dictionaries whose keys would collide with format
 metadata (`"__class__"`, `{"__name__", "__module__"}`, `"__serialized_keys__"`,
 or non-string keys mixed with `"__serialized_keys__element_*"`) are wrapped in
-an explicit `builtins.dict` or `collections.OrderedDict` item-pair encoding so
+an explicit `builtins.dict` item-pair encoding so
 arbitrary JSON-compatible dictionaries round-trip without triggering imports or
 type confusion. `to_serializable_repr()` is injective: encoding an already
 serialized representation treats it as plain dictionary data rather than leaving
@@ -89,6 +91,16 @@ it unchanged. On user-defined classes, `to_dict()` may not use the reserved keys
 `"__class__"` or `"__serialized_keys__"`, and `to_dict()` does not by itself
 guarantee an ordinary JSON-compatible mapping when those fields contain nested
 Python objects.
+
+Loading rejects duplicate JSON field names and set or dictionary entries that
+collapse after decoding. If an older archive lost a path value, see
+[Recover missing paths](guides/migration.md#recover-missing-paths).
+
+For data made up of strings, finite numbers, booleans, nulls, lists and
+string-keyed dictionaries, use Python's standard `json` module when you only
+need those values. Keep filenames as strings in a documented schema for
+interchange with other programs. Use `serializable` when you need to rebuild
+Python types from a trusted archive.
 
 Classes and functions are recorded by module and qualified name, so nested
 classes work, while `to_json()` raises `ValueError` for anything which can't be
