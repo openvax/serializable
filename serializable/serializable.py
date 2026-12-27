@@ -14,8 +14,11 @@
 from __future__ import annotations
 
 import os
+import stat
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any, ClassVar, Optional, TypeVar, Union
+from uuid import uuid4
 
 from .helpers import from_json, simple_object_to_dict, to_json
 from .keyword_aliases import apply_keyword_aliases
@@ -106,11 +109,42 @@ class Serializable:
 
     def write_json_file(self, path: Union[str, os.PathLike[str]]) -> None:
         """
-        Serialize this object to JSON and write it to the text file at `path`.
+        Publish a complete UTF-8 JSON file after writing and syncing it.
+
+        Follows symlinks and preserves ordinary permission bits on replacement.
+        Publication requires a writable parent directory. Other hard links
+        continue to name the previous file.
         """
-        json_string = self.to_json()
-        with open(path, "w") as f:
-            f.write(json_string)
+        data = self.to_json().encode("utf-8")
+        destination = Path(path).resolve()
+        try:
+            mode = destination.stat().st_mode
+        except FileNotFoundError:
+            mode = None
+        else:
+            if stat.S_ISDIR(mode):
+                raise IsADirectoryError(str(destination))
+            if not stat.S_ISREG(mode):
+                raise ValueError(f"Expected a regular file at {destination}")
+            if (mode & 0o222) == 0 or not os.access(destination, os.W_OK):
+                raise PermissionError(str(destination))
+
+        # Use the same directory for an atomic rename. Respect the umask for
+        # new files and keep replacements private until permissions are set.
+        staged = destination.with_name(f".serializable-{uuid4().hex}.tmp")
+        flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY
+        fd = os.open(staged, flags, 0o666 if mode is None else 0o600)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(data)
+                stream.flush()
+                os.fsync(stream.fileno())
+            if mode is not None:
+                staged.chmod(mode & 0o777)
+            os.replace(staged, destination)
+        except BaseException:
+            staged.unlink(missing_ok=True)
+            raise
 
     @classmethod
     def read_json_file(cls: type[_T], path: Union[str, os.PathLike[str]]) -> _T:
@@ -119,7 +153,7 @@ class Serializable:
 
         Raises ValueError, as from_json does, if the file holds another type.
         """
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             json_string = f.read()
         return cls.from_json(json_string)
 

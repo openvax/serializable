@@ -30,3 +30,7 @@ Python types; the plain field dictionary and JSON string have different roles.
 ## Migrate field names
 
 ::: serializable.keyword_aliases.apply_keyword_aliases
+
+## Recover path data
+
+::: serializable.repair_json_paths

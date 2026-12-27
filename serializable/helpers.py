@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import inspect
 import json
+import pathlib
 from collections import OrderedDict
 from enum import Enum
 from functools import lru_cache
@@ -76,10 +77,60 @@ def simple_object_to_dict(self: object) -> dict[str, Any]:
     return {name: getattr(self, name) for name in init_arg_names(self)}
 
 
+# CPython 3.13 reported pathlib._local for public classes. Store only
+# the stable public names and recognize that historical spelling on read.
+_PATH_KINDS = {
+    cls.__name__: cls
+    for cls in (
+        pathlib.PosixPath,
+        pathlib.WindowsPath,
+        pathlib.PurePosixPath,
+        pathlib.PureWindowsPath,
+    )
+}
+_PATH_CLASSES = (*_PATH_KINDS.values(), pathlib.Path, pathlib.PurePath)
+
+
+class PathRecord:
+    """Wire type for pathlib values.
+
+    Older readers call the recorded class with keyword arguments. On Python
+    3.12 and 3.13 pathlib ignores those arguments and returns ".". A dedicated
+    type makes older readers reject the record instead.
+    """
+
+    @staticmethod
+    def fields(path: pathlib.PurePath) -> dict[str, str]:
+        """Keep the path flavor and spelling without consulting the filesystem."""
+        if type(path) not in _PATH_CLASSES:
+            raise ValueError(f"Path subclass {type(path).__qualname__} needs its own serializer")
+        return {"kind": type(path).__name__, "text": str(path)}
+
+    @staticmethod
+    def from_dict(state: dict[str, Any]) -> pathlib.PurePath:
+        """Restore only supported standard-library types, without changing flavor."""
+        kind = state.get("kind")
+        text = state.get("text")
+        if (
+            state.keys() != {"kind", "text"}
+            or type(kind) is not str
+            or kind not in _PATH_KINDS
+            or type(text) is not str
+            or not text
+        ):
+            raise ValueError("Invalid serialized path record")
+        try:
+            return _PATH_KINDS[kind](text)
+        except NotImplementedError as exc:
+            raise ValueError(f"Cannot restore a concrete {kind} on this platform") from exc
+
+
 _MODULE_LOOKUP_CACHE: dict = {}
 
 
 def _lookup_value(module_string, name):
+    if module_string == "pathlib._local" and (name in _PATH_KINDS or name in ("Path", "PurePath")):
+        module_string = "pathlib"
     key = (module_string, name)
     if key in _MODULE_LOOKUP_CACHE:
         return _MODULE_LOOKUP_CACHE[key]
@@ -136,6 +187,8 @@ def class_to_serializable_representation(cls):
     Raises ValueError for a class defined inside a function, which can't be
     looked up by name.
     """
+    if cls in _PATH_CLASSES:
+        return {"__module__": "pathlib", "__name__": cls.__name__}
     return _importable_representation(cls)
 
 
@@ -214,7 +267,7 @@ def dict_to_serializable_repr(x):
     """
     Recursively convert a mapping into a serializable representation.
 
-    Plain dictionaries whose keys would collide with format metadata
+    OrderedDict instances and plain dictionaries that collide with format metadata
     (``"__class__"``, ``{"__name__", "__module__"}``, ``"__serialized_keys__"``,
     or non-string keys mixed with ``"__serialized_keys__element_*"``) are
     wrapped as ``{"__class__": ..., "__value__": [[k, v], ...]}`` so arbitrary
@@ -222,7 +275,7 @@ def dict_to_serializable_repr(x):
     Other dictionaries with non-string keys (including ``StrEnum`` keys) encode
     those keys in ``__serialized_keys__`` with one placeholder index per key.
     """
-    if _dict_collides_with_format_keys(x):
+    if type(x) is OrderedDict or _dict_collides_with_format_keys(x):
         if type(x) not in _MAPPINGS_BUILT_FROM_ITEMS:
             raise ValueError(
                 f"Can't serialize {type(x).__qualname__} containing reserved format keys"
@@ -281,6 +334,22 @@ def _object_state_to_serializable_repr(
     return result
 
 
+def serialized_dictionary_keys(x: dict[str, Any]) -> list[str]:
+    """Identify the key table only if accompanied by a matching placeholder."""
+    serialized_keys = x.get(SERIALIZED_DICTIONARY_KEYS_FIELD)
+    if (
+        isinstance(serialized_keys, list)
+        and serialized_keys
+        and all(isinstance(serialized_key, str) for serialized_key in serialized_keys)
+        and any(
+            (idx := parse_serialized_keys_index(k)) is not None and idx < len(serialized_keys)
+            for k in x
+        )
+    ):
+        return serialized_keys
+    return []
+
+
 def _from_reconstructed_dict(x):
     """
     Given a dictionary from a serializable representation whose values have
@@ -306,18 +375,8 @@ def _from_reconstructed_dict(x):
             )
         return value
 
-    # anything other than a non-empty list of JSON strings accompanied by at
-    # least one matching placeholder key is the caller's own data
-    serialized_keys = x.get(SERIALIZED_DICTIONARY_KEYS_FIELD)
-    if (
-        isinstance(serialized_keys, list)
-        and serialized_keys
-        and all(isinstance(serialized_key, str) for serialized_key in serialized_keys)
-        and any(
-            (idx := parse_serialized_keys_index(k)) is not None and idx < len(serialized_keys)
-            for k in x
-        )
-    ):
+    serialized_keys = serialized_dictionary_keys(x)
+    if serialized_keys:
         non_string_key_objects = [from_json(serialized_key) for serialized_key in serialized_keys]
         converted_dict = type(x)()
         for k, v in x.items():
@@ -342,6 +401,11 @@ def _from_reconstructed_dict(x):
         # a dictionary which isn't an object, even if it has a "__class__" key
         return x
     del x["__class__"]
+    if class_object in _PATH_CLASSES:
+        raise ValueError(
+            f"Legacy {class_object.__name__} record lacks the original path. "
+            "Use repair_json_paths with a verified replacement or recreate the archive."
+        )
     if issubclass(class_object, Enum):
         if "__member__" in x and len(x) == 1:
             member_name = x["__member__"]
@@ -370,7 +434,10 @@ def _from_reconstructed_dict(x):
                     f"Expected {class_object.__qualname__} __value__ to be a list, "
                     f"got {type(raw_items).__qualname__}"
                 )
-            return class_object(raw_items)
+            restored_items = class_object(raw_items)
+            if len(restored_items) != len(raw_items):
+                raise ValueError("Distinct serialized set entries decoded to the same element")
+            return restored_items
         raise ValueError(f"Malformed serialized {class_object.__qualname__} representation")
     elif class_object in _MAPPINGS_BUILT_FROM_ITEMS:
         if len(x) == 1 and "__value__" in x:
@@ -428,6 +495,8 @@ def to_dict(obj: Any) -> dict[str, Any]:
         return obj
     if hasattr(obj, "to_dict"):
         return obj.to_dict()
+    if isinstance(obj, pathlib.PurePath):
+        return PathRecord.fields(obj)
     try:
         return simple_object_to_dict(obj)
     except Exception as exc:
@@ -442,6 +511,11 @@ def to_serializable_repr(x: Any) -> Any:
     t = type(x)
     if t in _EXACT_PRIMITIVE_TYPES:
         return x
+    if isinstance(x, pathlib.PurePath) and not hasattr(x, "to_dict"):
+        return {
+            "__class__": class_to_serializable_representation(PathRecord),
+            **PathRecord.fields(x),
+        }
     if isinstance(x, Enum) and not hasattr(x, "to_dict"):
         # preserve Enum class for Enum, IntEnum, StrEnum, Flag, and IntFlag
         class_repr = class_to_serializable_representation(t)
@@ -505,12 +579,23 @@ def to_json(x: Any) -> str:
     return json.dumps(to_serializable_repr(x), allow_nan=False)
 
 
+def unique_json_fields(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Reject duplicate fields before the JSON parser can discard values."""
+    data = dict(pairs)
+    if len(data) != len(pairs):
+        raise ValueError("Duplicate JSON object field")
+    return data
+
+
 def from_json(json_string: Union[str, bytes]) -> Any:
     """
     Inverse of to_json. Objects are reconstructed bottom-up while parsing,
-    equivalent to (but faster than) from_serializable_repr(json.loads(...)).
+    rejecting duplicate object fields before reconstructing their owner.
 
     Accepts the NaN and Infinity literals which older versions of
     serializable wrote.
     """
-    return json.loads(json_string, object_hook=_from_reconstructed_dict)
+    return json.loads(
+        json_string,
+        object_pairs_hook=lambda pairs: _from_reconstructed_dict(unique_json_fields(pairs)),
+    )
