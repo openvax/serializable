@@ -161,6 +161,20 @@ def test_dataclass_init_false_field_roundtrip():
     eq_(rect, pickle.loads(pickle.dumps(rect)))
 
 
+def test_dataclass_alias_precedes_filtering_computed_fields():
+    @dataclass
+    class Record(DataclassSerializable):
+        _SERIALIZABLE_KEYWORD_ALIASES = {"label": "name"}
+        name: str = "missing"
+        label: str = field(init=False)
+
+        def __post_init__(self):
+            self.label = self.name.upper()
+
+    assert Record.from_dict({"label": "Alice"}) == Record("Alice")
+    assert Record.from_dict({"label": "Alice", "name": "Bob"}) == Record("Bob")
+
+
 def test_dataclass_init_false_field_written_by_older_versions():
     # versions before 1.5.0 included init=False fields in to_dict()
     eq_(Rectangle(2, 3), Rectangle.from_dict({"width": 2, "height": 3, "area": 6}))
