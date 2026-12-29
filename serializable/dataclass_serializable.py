@@ -76,12 +76,13 @@ class DataclassSerializable:
     def from_dict(cls: type[_T], state_dict: Mapping[str, Any]) -> _T:
         """Reconstruct an instance from a ``to_dict``-shaped dictionary,
         applying ``_SERIALIZABLE_KEYWORD_ALIASES`` for backwards compat."""
-        kwargs = dict(state_dict)
+        # An old constructor name may now belong to a computed field.
+        kwargs = apply_keyword_aliases(cls, dict(state_dict))
         # versions before 1.5.0 also wrote fields which aren't __init__ arguments
         for f in fields(cast(Any, cls)):
             if not f.init:
                 kwargs.pop(f.name, None)
-        return cls(**apply_keyword_aliases(cls, kwargs))
+        return cls(**kwargs)
 
     def to_json(self) -> str:
         """Return a JSON string from which ``from_json`` rebuilds this object."""
