@@ -17,6 +17,7 @@ objects into serializable types.
 
 from __future__ import annotations
 
+import importlib
 import inspect
 import json
 import pathlib
@@ -125,37 +126,23 @@ class PathRecord:
             raise ValueError(f"Cannot restore a concrete {kind} on this platform") from exc
 
 
-_MODULE_LOOKUP_CACHE: dict = {}
-
-
 def _lookup_value(module_string, name):
     if module_string == "pathlib._local" and (name in _PATH_KINDS or name in ("Path", "PurePath")):
         module_string = "pathlib"
-    key = (module_string, name)
-    if key in _MODULE_LOOKUP_CACHE:
-        return _MODULE_LOOKUP_CACHE[key]
-
-    module_parts = module_string.split(".")
-    value = None
-    n_imported = 0
-    for i in range(1, len(module_parts) + 1):
+    # Python caches imported modules. Resolve attributes on every read so
+    # reloading a module or rerunning a notebook cell takes effect immediately.
+    while True:
         try:
-            # try importing successively longer chains of
-            # sub-modules but break when we hit something that's
-            # not a module but actually data
-            qualified_name = ".".join(module_parts[:i])
-            value = __import__(qualified_name, fromlist=module_parts[: i - 1])
-        except ImportError:
+            value = importlib.import_module(module_string)
             break
-        n_imported = i
-
-    if value is None:
-        raise ImportError(module_parts[0])
-    # once we've imported as much as we can, continue with getattr
-    # lookups
-    for attribute_name in module_parts[n_imported:] + name.split("."):
+        except ModuleNotFoundError:
+            # Some archives include an enclosing class in the module field.
+            if "." not in module_string:
+                raise
+            module_string, _, attribute = module_string.rpartition(".")
+            name = f"{attribute}.{name}"
+    for attribute_name in name.split("."):
         value = getattr(value, attribute_name)
-    _MODULE_LOOKUP_CACHE[key] = value
     return value
 
 

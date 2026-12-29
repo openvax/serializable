@@ -99,14 +99,15 @@ if (( CPU_CAP < MEM_CAP )); then WORKERS=$CPU_CAP; else WORKERS=$MEM_CAP; fi
 if (( TEST_SH_MAX > 0 && WORKERS > TEST_SH_MAX )); then WORKERS=$TEST_SH_MAX; fi
 if (( WORKERS < TEST_SH_MIN )); then WORKERS=$TEST_SH_MIN; fi
 
+PYTHON_BIN="${PYTHON:-python}"
 XDIST_FLAGS=()
-if python -c "import xdist" 2>/dev/null; then
+if "$PYTHON_BIN" -c "import xdist" 2>/dev/null; then
     XDIST_FLAGS=(-n "$WORKERS")
     log "platform=${OS} cpus=${CPUS} cpu_cap=${CPU_CAP} ${mem_note} per_worker=${PER_WORKER_GB}GB"
-    log "workers=${WORKERS} → exec pytest -n ${WORKERS} --cov=serializable/ --cov-report=term-missing tests $*"
+    log "workers=${WORKERS} → exec ${PYTHON_BIN} -m pytest -n ${WORKERS} --cov=serializable/ --cov-report=term-missing tests $*"
 else
     log "platform=${OS} cpus=${CPUS} (pytest-xdist not installed; running serial)"
-    log "→ exec pytest --cov=serializable/ --cov-report=term-missing tests $*"
+    log "→ exec ${PYTHON_BIN} -m pytest --cov=serializable/ --cov-report=term-missing tests $*"
 fi
 
-exec pytest "${XDIST_FLAGS[@]}" --cov=serializable/ --cov-report=term-missing tests "$@"
+exec "$PYTHON_BIN" -m pytest "${XDIST_FLAGS[@]}" --cov=serializable/ --cov-report=term-missing tests "$@"

@@ -18,6 +18,7 @@ in a form which couldn't be read back.
 import abc
 import functools
 import pickle
+import sys
 from dataclasses import dataclass, field
 
 import pytest
@@ -99,6 +100,29 @@ def test_nested_class_as_value_roundtrip():
 
 def test_top_level_class_representation_unchanged():
     eq_(to_serializable_repr(NoInit), {"__module__": __name__, "__name__": "NoInit"})
+
+
+def test_json_uses_current_module_binding_after_class_redefinition(monkeypatch):
+    module = sys.modules[__name__]
+    original = type("Record", (Outer.Inner,), {"__module__": __name__})
+    monkeypatch.setattr(module, "Record", original, raising=False)
+    old_doc = original("old").to_json()
+    assert type(from_json(old_doc)) is original
+    assert type(original.from_json(old_doc)) is original
+
+    replacement = type("Record", (Outer.Inner,), {"__module__": __name__})
+    monkeypatch.setattr(module, "Record", replacement)
+    new_doc = replacement("new").to_json()
+    assert type(from_json(new_doc)) is replacement
+    assert type(from_json(old_doc)) is replacement
+    assert replacement.from_json(new_doc).x == "new"
+
+
+def test_json_follows_replaced_nested_function(monkeypatch):
+    doc = to_json(Outer.static_fn)
+    assert from_json(doc) is Outer.static_fn
+    monkeypatch.setattr(Outer, "static_fn", staticmethod(len))
+    assert from_json(doc) is len
 
 
 def test_nested_function_roundtrip():
