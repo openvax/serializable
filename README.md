@@ -99,7 +99,10 @@ deleting the checkout's `build/` directory, which is where the installed link
 tree lives. Edits to existing files are picked up immediately.
 
 Every PR bumps `serializable/version.py`. Maintainers release with
-`./deploy.sh` from a clean `master`.
+`./deploy.sh` from a clean `master`. Use `./deploy.sh --dry-run` to stop before
+upload. Both paths and CI run `./scripts/check_wheel.sh path/to/package.whl`.
+It installs the wheel in a fresh environment, runs `pip check`, verifies the
+import and version, and round-trips JSON outside the source tree.
 
 ## License
 
