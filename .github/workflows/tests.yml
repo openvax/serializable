@@ -45,9 +45,12 @@ jobs:
           python -m pip install --upgrade pip build
           python -m build
 
+      - name: Verify the installed wheel outside the source trees
+        run: ./scripts/check_wheel.sh dist/*.whl
+
       - name: Run the tests shipped in the sdist
         run: |
-          pip install dist/*.whl pytest
+          python -m pip install pytest
           mkdir sdist
           tar -xzf dist/*.tar.gz -C sdist --strip-components=1
           cd sdist && python -m pytest tests -q -p no:cacheprovider

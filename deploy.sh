@@ -62,6 +62,7 @@ echo "Building $tag at $commit; artifacts: $artifact_dir"
 "$PYTHON" -m build --outdir "$artifact_dir"
 distributions=("$artifact_dir/serializable-$version-py3-none-any.whl" "$artifact_dir/serializable-$version.tar.gz")
 "$PYTHON" -m twine check --strict "${distributions[@]}"
+PYTHON="$PYTHON" ./scripts/check_wheel.sh "${distributions[0]}"
 check_release
 
 if [[ "$dry_run" -eq 1 ]]; then
